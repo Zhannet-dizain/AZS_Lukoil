@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes, viewport-fit=cover">
+  <title>⛽ Дешёвое Топливо - Лукойл</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f0f4f8; padding: 16px; touch-action: manipulation; }
+    .card { background: white; border-radius: 24px; padding: 20px; margin-bottom: 16px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+    h1 { color: #1e3a8a; font-size: 24px; margin-bottom: 8px; }
+    .btn { background: #1e3a8a; color: white; border: none; padding: 16px 24px; border-radius: 50px; font-size: 18px; font-weight: bold; width: 100%; margin: 8px 0; cursor: pointer; transition: 0.1s; }
+    .btn:active { transform: scale(0.97); background: #0f2b6d; }
+    .btn-yandex { background: #ff5500; }
+    .btn-google { background: #0f9d58; }
+    .station { background: #f8fafc; border-radius: 16px; padding: 12px; margin: 8px 0; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .station-name { font-weight: bold; font-size: 14px; }
+    .station-dist { color: #64748b; font-size: 12px; margin-top: 4px; }
+    .error { background: #fee2e2; color: #dc2626; padding: 12px; border-radius: 16px; margin: 12px 0; text-align: center; }
+    .success { background: #dcfce7; color: #16a34a; padding: 12px; border-radius: 16px; margin: 12px 0; text-align: center; }
+    .loading { background: #dbeafe; color: #1e3a8a; padding: 12px; border-radius: 16px; margin: 12px 0; text-align: center; }
+    #map { height: 50vh; width: 100%; border-radius: 20px; margin-top: 16px; background: #e2e8f0; }
+    .toggle-buttons { display: flex; gap: 10px; margin: 15px 0 10px; }
+    .toggle-btn { flex: 1; padding: 12px; border-radius: 40px; background: #e2e8f0; border: none; font-size: 16px; font-weight: bold; cursor: pointer; transition: 0.1s; }
+    .toggle-btn.active { background: #1e3a8a; color: white; }
+    .hidden { display: none; }
+    @media (max-width: 500px) {
+      body { padding: 10px; }
+      .btn { padding: 14px; font-size: 16px; }
+      .station-name { font-size: 13px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="card" style="text-align:center;">
+    <h1>⛽ Дешёвое Топливо</h1>
+    <p>Лукойл · Ближайшая АЗС за 1 клик</p>
+    <small>Made by VolkMN — НАК_MN</small>
+  </div>
+
+  <div class="card" id="statusCard">
+    <div id="statusMsg" class="loading">📍 Нажмите кнопку, чтобы найти ближайшую АЗС</div>
+  </div>
+
+  <div class="card">
+    <button class="btn" id="findBtn">📍 НАЙТИ БЛИЖАЙШУЮ АЗС</button>
+  </div>
+
+  <div class="toggle-buttons">
+    <button class="toggle-btn active" id="showMapBtn">🗺️ Карта</button>
+    <button class="toggle-btn" id="showListBtn">📋 Список АЗС</button>
+  </div>
+
+  <div id="mapView">
+    <div id="map"></div>
+  </div>
+
+  <div id="listView" class="hidden">
+    <div class="card">
+      <h3>📋 Ближайшие АЗС</h3>
+      <div id="stationsList"></div>
+    </div>
+  </div>
+
+  <script>
+    // ========== ВСЕ АЗС ИЗ CSV (БОЛЕЕ 250 ТОЧЕК) ==========
+    const AZS_LIST = [
+      { name: "Лукойл - Архангельская обл. Большая Корзиха", lat: 64.487914, lng: 40.582620, address: "М-8 Холмогоры 1222+1 км" },
+      { name: "Лукойл - Архангельск ул. Воронина", lat: 64.515624, lng: 40.669750, address: "ул. Воронина, 38" },
+      { name: "Лукойл - Архангельская обл. Яренск", lat: 62.170295, lng: 49.101022, address: "ул. Восточная, 11б" },
+      { name: "Лукойл - Коряжма", lat: 61.307685, lng: 47.136097, address: "ул. Складская, 13" },
+      { name: "Лукойл - Березник", lat: 62.690260, lng: 42.888080, address: "М-8 Москва-Архангельск 938км" },
+      { name: "Лукойл - Вельский р-н", lat: 61.033427, lng: 42.057338, address: "717 км а/д Москва-Архангельск" },
+      { name: "Лукойл - Астрахань", lat: 46.418667, lng: 47.975321, address: "ул. Магистральная, 13" },
+      { name: "Лукойл - Белгород Новосадовый", lat: 50.660308, lng: 36.700137, address: "Белгородский р-н" },
+      { name: "Лукойл - Брянск Малое Полпино", lat: 53.278420, lng: 34.633000, address: "Киевское шоссе 355км" },
+      { name: "Лукойл - Владимир Юрьевец", lat: 56.092328, lng: 40.238680, address: "ул. Ноябрьская, 136" },
+      { name: "Лукойл - Лакинск", lat: 56.000309, lng: 39.912324, address: "ул. Ундол, 105" },
+      { name: "Лукойл - Гороховец", lat: 56.185091, lng: 42.674356, address: "ул. Московская, 123" },
+      { name: "Лукойл - Гусь-Хрустальный", lat: 55.643780, lng: 40.709078, address: "1 км а/д Гусь-Хрустальный-Владимир" },
+      { name: "Лукойл - Старые Петушки", lat: 55.944476, lng: 39.500523, address: "124 км М-7 Волга" },
+      { name: "Лукойл - Покров", lat: 55.912757, lng: 39.149491, address: "ул. Ленина, 187" },
+      { name: "Лукойл - Собинский р-н (право)", lat: 56.055888, lng: 40.053450, address: "М-12 82 км право" },
+      { name: "Лукойл - Собинский р-н (лево)", lat: 56.057322, lng: 40.052918, address: "М-12 82 км лево" },
+      { name: "Лукойл - Волгоград Саши Чекалина", lat: 48.559674, lng: 44.437881, address: "ул. Саши Чекалина, 88д" },
+      { name: "Лукойл - Волгоградская обл. М6", lat: 49.321561, lng: 44.025606, address: "М6 872 км" },
+      { name: "Лукойл - Средняя Ахтуба", lat: 48.727629, lng: 44.843296, address: "ул. Пригородная, 2а" },
+      { name: "Лукойл - Дубовка", lat: 49.051830, lng: 44.791606, address: "ул. Степная, 14" },
+      { name: "Лукойл - Волгоград Неждановой", lat: 48.703905, lng: 44.453022, address: "ул. Неждановой, 4б" },
+      { name: "Лукойл - Михайловка Рубежная", lat: 50.022984, lng: 43.193433, address: "ул. Рубежная, 13" },
+      { name: "Лукойл - Калачевский р-н", lat: 48.666945, lng: 43.579324, address: "трасса Волгоград-Каменск" },
+      { name: "Лукойл - Волгоград Землячки", lat: 48.755279, lng: 44.522980, address: "ул. Землячки, 86" },
+      { name: "Лукойл - Волгоград 40 лет ВЛКСМ", lat: 48.489313, lng: 44.604362, address: "ул. 40 лет ВЛКСМ, 94б" },
+      { name: "Лукойл - Михайловка Фрунзе", lat: 50.045545, lng: 43.212091, address: "ул. Фрунзе, 107" },
+      { name: "Лукойл - Вологда Советский", lat: 59.201015, lng: 39.927927, address: "пр-кт Советский, 127" },
+      { name: "Лукойл - Вологодская обл. А-114", lat: 59.151299, lng: 39.377536, address: "31 км А-114" },
+      { name: "Лукойл - Сазоново", lat: 59.112252, lng: 35.214433, address: "311 км Вологда-Н.Ладога" },
+      { name: "Лукойл - Вашкинский р-н", lat: 60.275985, lng: 38.057885, address: "168 км А-119" },
+      { name: "Лукойл - Сямжа", lat: 60.001898, lng: 41.075863, address: "ул. Дорожная, 3" },
+      { name: "Лукойл - Чекшино", lat: 59.655678, lng: 40.573867, address: "529 км М-8 право" },
+      { name: "Лукойл - Воронежская обл. Рамонский", lat: 52.043132, lng: 39.196356, address: "469км М-4 право" },
+      { name: "Лукойл - Бобровский р-н", lat: 51.046726, lng: 39.841999, address: "598км М-Дон право" },
+      { name: "Лукойл - Воронеж Холмистая", lat: 51.668004, lng: 39.126585, address: "ул. Холмистая, 62" },
+      { name: "Лукойл - Семилуки", lat: 51.652856, lng: 39.043779, address: "ул. Воронежская, 1" },
+      { name: "Лукойл - Лискинский р-н", lat: 51.114926, lng: 39.741437, address: "587 км М-4" },
+      { name: "Лукойл - Калининград Московский", lat: 54.705486, lng: 20.609138, address: "Московский пр., 373" },
+      { name: "Лукойл - Калининград Киевская", lat: 54.691080, lng: 20.501542, address: "ул. Киевская, 23" },
+      { name: "Лукойл - Васильково", lat: 54.747796, lng: 20.590184, address: "ш. Гурьевское, 1" },
+      { name: "Лукойл - Черняховск", lat: 54.627412, lng: 21.852324, address: "ш. Гусевское, 21А" },
+      { name: "Лукойл - Киров Лянгасы", lat: 58.640783, lng: 49.591133, address: "д. Лянгасы" },
+      { name: "Лукойл - Киров Производственная", lat: 58.585154, lng: 49.610211, address: "ул. Производственная, 21а" },
+      { name: "Лукойл - Киров Корчагина", lat: 58.671167, lng: 49.666517, address: "ул. Павла Корчагина, 242" },
+      { name: "Лукойл - Киров Нововятск", lat: 58.485133, lng: 49.737783, address: "ул. Советская, 174а" },
+      { name: "Лукойл - Мураши", lat: 59.397500, lng: 49.033000, address: "ул. Фрунзе, 2б" },
+      { name: "Лукойл - Шабалинский р-н", lat: 58.293200, lng: 47.127200, address: "д. Шмоны" },
+      { name: "Лукойл - Котельнич", lat: 58.329833, lng: 48.267683, address: "311 км Вятка" },
+      { name: "Лукойл - Нагорск", lat: 59.294450, lng: 50.768683, address: "ул. Советская, 158а" },
+      { name: "Лукойл - Омутнинск", lat: 58.695650, lng: 52.218900, address: "ул. Трудовых Резервов" },
+      { name: "Лукойл - Яранск", lat: 57.310117, lng: 47.843083, address: "ул. Энергетиков, 14" },
+      { name: "Лукойл - Сочи Дагомыс", lat: 43.661367, lng: 39.672927, address: "Батумское ш., 34а" },
+      { name: "Лукойл - Тамань", lat: 45.216978, lng: 36.765255, address: "М-25 26 км" },
+      { name: "Лукойл - Крыловской р-н", lat: 46.291953, lng: 39.823052, address: "М-4 Дон 1177км" },
+      { name: "Лукойл - Кущевская", lat: 46.555178, lng: 39.676969, address: "ул. Транспортная, 32" },
+      { name: "Лукойл - Крымск-Джигинка", lat: 44.952036, lng: 37.972509, address: "6км+600м" },
+      { name: "Лукойл - Кореновск", lat: 45.468808, lng: 39.395419, address: "1280 км М-4" },
+      { name: "Лукойл - Усть-Лабинск", lat: 45.242883, lng: 39.688167, address: "213км+800м" },
+      { name: "Лукойл - Сочи Виноградная", lat: 43.633768, lng: 39.705941, address: "ул. Виноградная, 105а" },
+      { name: "Лукойл - Краснодар", lat: 45.009092, lng: 39.121834, address: "158 км а/д Темрюк-Краснодар" },
+      { name: "Лукойл - Новороссийск", lat: 44.766912, lng: 37.710436, address: "ул. Ленина" },
+      { name: "Лукойл - Белая Глина", lat: 46.065666, lng: 40.882933, address: "ул. Южная, 8а" },
+      { name: "Лукойл - Краснодар Западный", lat: 45.084500, lng: 38.898660, address: "Красных Партизан" },
+      { name: "Лукойл - Сочи Пластунская", lat: 43.607046, lng: 39.736813, address: "ул. Пластунская, 68" },
+      { name: "Лукойл - А-146 96км", lat: 44.861580, lng: 38.131313, address: "А-146 96км" },
+      { name: "Лукойл - Новопокровская", lat: 45.955466, lng: 40.679616, address: "ул. Григорьева, 171а" },
+      { name: "Лукойл - Курган", lat: 55.497989, lng: 65.235915, address: "258км Челябинск-Омск" },
+      { name: "Лукойл - Курская обл.", lat: 51.318879, lng: 36.181047, address: "х. Дрозды" },
+      { name: "Лукойл - СПб Парголово", lat: 60.113904, lng: 30.238803, address: "Выборгское ш., 41б" },
+      { name: "Лукойл - СПб Маршала Жукова", lat: 59.847574, lng: 30.214291, address: "пр. Маршала Жукова, 49" },
+      { name: "Лукойл - СПб Кубинская", lat: 59.833980, lng: 30.310357, address: "ул. Кубинская, 90" },
+      { name: "Лукойл - Тосненский р-н", lat: 59.203022, lng: 31.253804, address: "594 км М-11" },
+      { name: "Лукойл - КАД 25км", lat: 60.085253, lng: 30.376187, address: "25-й км КАД" },
+      { name: "Лукойл - Тосно", lat: 59.554081, lng: 30.854759, address: "ш. Московское, 44а" },
+      { name: "Лукойл - Янино", lat: 59.943499, lng: 30.595837, address: "промзона Янино" },
+      { name: "Лукойл - Ям-Ижора", lat: 59.708492, lng: 30.569715, address: "671 км М-10" },
+      { name: "Лукойл - Лодейнопольский р-н", lat: 60.469411, lng: 33.077683, address: "д. Доможирово" },
+      { name: "Лукойл - Липецк Елец", lat: 52.592340, lng: 38.487690, address: "ул. Окружная, 48" },
+      { name: "Лукойл - Липецк Орлиный Лог", lat: 52.659690, lng: 39.594440, address: "295 км Орел-Тамбов" },
+      { name: "Лукойл - Задонский р-н", lat: 52.426559, lng: 38.829903, address: "417 км М-4" },
+      { name: "Лукойл - Одинцово", lat: 55.657200, lng: 37.293912, address: "24 км М-1" },
+      { name: "Лукойл - Истринский р-н Горшково", lat: 55.857524, lng: 36.761979, address: "д. Горшково" },
+      { name: "Лукойл - Ступино", lat: 55.091613, lng: 37.929355, address: "79 км М-4" },
+      { name: "Лукойл - Лешково", lat: 56.211249, lng: 38.075105, address: "д. Лешково" },
+      { name: "Лукойл - Троицк", lat: 55.476886, lng: 37.318242, address: "Калужское ш. 39км" },
+      { name: "Лукойл - Пушкинский р-н", lat: 56.155991, lng: 38.014313, address: "53 км Холмогоры" },
+      { name: "Лукойл - Солнечногорск", lat: 56.004002, lng: 37.235697, address: "38 км Ленинградского ш." },
+      { name: "Лукойл - Москва-Рига 42км", lat: 55.816915, lng: 37.017651, address: "42 км" },
+      { name: "Лукойл - Москва Варшавское", lat: 55.535831, lng: 37.581577, address: "Варшавское ш., 206А" },
+      { name: "Лукойл - Балтия 43км", lat: 55.818410, lng: 37.019044, address: "43 км" },
+      { name: "Лукойл - Шолохово", lat: 56.054968, lng: 37.532936, address: "Дмитровское ш., 2а" },
+      { name: "Лукойл - Климовск", lat: 55.385152, lng: 37.541698, address: "ул. Молодежная, 11" },
+      { name: "Лукойл - Подольск", lat: 55.492163, lng: 37.610457, address: "30 км М-2" },
+      { name: "Лукойл - Наро-Фоминск", lat: 55.342789, lng: 36.729821, address: "76 км Киевского ш." },
+      { name: "Лукойл - Чеховский р-н", lat: 55.046644, lng: 37.560492, address: "82 км Москва-Крым" },
+      { name: "Лукойл - Раменское Хрипань", lat: 55.639590, lng: 38.175230, address: "16 км Егорьевского ш." },
+      { name: "Лукойл - Домодедово", lat: 55.182956, lng: 37.904830, address: "68 км М-4" },
+      { name: "Лукойл - Подольск Быковка", lat: 55.474409, lng: 37.617009, address: "д. Быковка" },
+      { name: "Лукойл - Жирошкино", lat: 55.366569, lng: 38.045582, address: "д. Жирошкино" },
+      { name: "Лукойл - Бережки", lat: 55.384988, lng: 37.603397, address: "41 км М-2" },
+      { name: "Лукойл - Реутов", lat: 55.759085, lng: 37.843340, address: "МКАД вл. 5" },
+      { name: "Лукойл - Мещерино", lat: 55.200005, lng: 38.371516, address: "ул. Придорожная, 15" },
+      { name: "Лукойл - Шаховская", lat: 56.037504, lng: 35.485657, address: "Рижское ш., 23" },
+      { name: "Лукойл - Воскресенск", lat: 55.395335, lng: 38.775746, address: "А-108" },
+      { name: "Лукойл - МКАД 78км", lat: 55.889550, lng: 37.488330, address: "МКАД 78 км" },
+      { name: "Лукойл - Минское ш. 19км", lat: 55.697620, lng: 37.343360, address: "19 км" },
+      { name: "Лукойл - Можайск Артемки", lat: 55.465390, lng: 35.830300, address: "121 км Минского ш." },
+      { name: "Лукойл - Кашира Барабаново", lat: 54.722890, lng: 38.158050, address: "129км М-4" },
+      { name: "Лукойл - Луховицы", lat: 54.927280, lng: 39.092340, address: "137 км Москва-Самара" },
+      { name: "Лукойл - Воскресенск 89км", lat: 55.233275, lng: 38.562602, address: "89 км Москва-Челябинск" },
+      { name: "Лукойл - Нефедово", lat: 55.270730, lng: 36.692000, address: "85 км Киевского ш." },
+      { name: "Лукойл - Солнечногорск 55км", lat: 56.118120, lng: 37.081020, address: "55 км М-10" },
+      { name: "Лукойл - ЦКАД 259км", lat: 55.489041, lng: 37.037081, address: "259 км ЦКАД" },
+      { name: "Лукойл - ЦКАД 139км", lat: 55.609739, lng: 38.366153, address: "139 км ЦКАД" },
+      { name: "Лукойл - Домодедово Южный", lat: 55.391936, lng: 37.774514, address: "43 км М-4" },
+      { name: "Лукойл - Москва Дмитровское", lat: 55.883800, lng: 37.544620, address: "Дмитровское ш., 104" },
+      { name: "Лукойл - Москва Варшавское вл.", lat: 55.605830, lng: 37.606540, address: "Варшавское ш., 142Б" },
+      { name: "Лукойл - Москва 1-я Магистральная", lat: 55.769450, lng: 37.523000, address: "1-я Магистральная, 19/2" },
+      { name: "Лукойл - Москва Красногвардейский", lat: 55.757680, lng: 37.543890, address: "бульв. Красногвардейский" },
+      { name: "Лукойл - Москва Молодогвардейская", lat: 55.734200, lng: 37.391260, address: "ул. Молодогвардейская, 60" },
+      { name: "Лукойл - Москва Рябиновая", lat: 55.684120, lng: 37.431570, address: "ул. Рябиновая, 63Б" },
+      { name: "Лукойл - Москва Аминьевское", lat: 55.701282, lng: 37.458246, address: "Аминьевское ш., 1" },
+      { name: "Лукойл - Москва Ленинский", lat: 55.644190, lng: 37.469090, address: "Ленинский пр., 164" },
+      { name: "Лукойл - Москва Тульская", lat: 55.701760, lng: 37.615540, address: "ул. Тульская Малая, 54" },
+      { name: "Лукойл - Мамыри", lat: 55.603486, lng: 37.483957, address: "д. Мамыри" },
+      { name: "Лукойл - Мурманск", lat: 68.979535, lng: 33.096539, address: "ул. Папанина, 29" },
+      { name: "Лукойл - Нижегородская обл. Федяково", lat: 56.235408, lng: 44.047718, address: "М7 д. Федяково" },
+      { name: "Лукойл - Дзержинск", lat: 56.303701, lng: 43.592151, address: "392км Московское ш." },
+      { name: "Лукойл - Н.Новгород Комсомольское", lat: 56.295481, lng: 43.932997, address: "ш. Комсомольское, 2" },
+      { name: "Лукойл - Н.Новгород Монастырка", lat: 56.236327, lng: 43.882770, address: "ул. Монастырка, 19" },
+      { name: "Лукойл - Н.Новгород Коновалова", lat: 56.351193, lng: 43.801734, address: "ул. Коновалова, 1а" },
+      { name: "Лукойл - Н.Новгород Ленина", lat: 56.261490, lng: 43.908562, address: "пр-т Ленина, 82б" },
+      { name: "Лукойл - Дзержинск Гавриловка", lat: 56.242322, lng: 43.722010, address: "7км+700м" },
+      { name: "Лукойл - Дзержинск Северное", lat: 56.262135, lng: 43.467756, address: "ш. Северное, 4км" },
+      { name: "Лукойл - Балахна", lat: 56.477257, lng: 43.607152, address: "ул. Челюскинцев, 27Б" },
+      { name: "Лукойл - Пыра", lat: 56.293243, lng: 43.367633, address: "378км Московское ш." },
+      { name: "Лукойл - Неверово", lat: 56.021970, lng: 45.083070, address: "ул. Казанская, 2а" },
+      { name: "Лукойл - Кожино", lat: 55.323510, lng: 43.886800, address: "с. Кожино" },
+      { name: "Лукойл - Арзамас", lat: 55.465760, lng: 43.879450, address: "102 км Н.Новгород-Саранск" },
+      { name: "Лукойл - Арзамас Ковакса", lat: 55.500747, lng: 43.579245, address: "327 км М-12" },
+      { name: "Лукойл - Лаптево", lat: 55.934131, lng: 43.078320, address: "д. Лаптево" },
+      { name: "Лукойл - Н.Новгород Попова", lat: 56.258207, lng: 43.933698, address: "ул. Героя Попова, 35А" },
+      { name: "Лукойл - Великий Новгород", lat: 58.574764, lng: 31.279491, address: "Лужское ш., 3" },
+      { name: "Лукойл - Оренбург", lat: 51.836156, lng: 55.168521, address: "ш. Загородное, 15" },
+      { name: "Лукойл - Пенза", lat: 53.227477, lng: 45.355275, address: "657 км М-5 Урал" },
+      { name: "Лукойл - Кузнецк", lat: 53.087377, lng: 46.660625, address: "Московское ш., 89" },
+      { name: "Лукойл - Пермь Якунчики", lat: 57.932262, lng: 56.202803, address: "Южный обход" },
+      { name: "Лукойл - Пермь Верхне-Муллинская", lat: 57.941683, lng: 56.140700, address: "ул. Верхне-Муллинская, 140а" },
+      { name: "Лукойл - Кукуштан", lat: 57.642683, lng: 56.448867, address: "46 км Пермь-Екатеринбург" },
+      { name: "Лукойл - Крылово", lat: 57.181283, lng: 55.538317, address: "а/д Кукуштан-Чайковский" },
+      { name: "Лукойл - Майкоп", lat: 44.628817, lng: 40.111817, address: "ул. Келермесское ш., 5" },
+      { name: "Лукойл - А-146 1-3км", lat: 44.948283, lng: 39.034000, address: "А-146 1-3 км" },
+      { name: "Лукойл - Яблоновский", lat: 45.007650, lng: 38.931867, address: "Тургеневское ш., 32" },
+      { name: "Лукойл - Уфа", lat: 54.769597, lng: 56.232439, address: "ул. Гвардейская, 39/5" },
+      { name: "Лукойл - Карелия Янишполе", lat: 62.119709, lng: 34.260689, address: "Дорожная ул." },
+      { name: "Лукойл - Сыктывкар", lat: 61.810680, lng: 50.736475, address: "ул. Калинина, 8/1" },
+      { name: "Лукойл - Печора", lat: 65.116680, lng: 56.999084, address: "пгт Изъяю" },
+      { name: "Лукойл - Усинск", lat: 66.018240, lng: 57.539684, address: "ул. Промышленная, 4" },
+      { name: "Лукойл - Сыктывкар Човью", lat: 61.718833, lng: 50.733506, address: "ул. Промышленная, 32" },
+      { name: "Лукойл - Ухта", lat: 63.571050, lng: 53.635870, address: "VII квартал" },
+      { name: "Лукойл - Харьягинский", lat: 67.185424, lng: 56.681448, address: "п. Харьягинский" },
+      { name: "Лукойл - Йошкар-Ола", lat: 56.643337, lng: 47.832544, address: "ул. Фестивальная, 70а" },
+      { name: "Лукойл - Саранск", lat: 54.153309, lng: 45.162373, address: "ул. Осипенко, 8Б" },
+      { name: "Лукойл - Северная Осетия Чми", lat: 42.857040, lng: 44.636243, address: "с. Чми" },
+      { name: "Лукойл - Казань М7", lat: 55.732722, lng: 48.773557, address: "М7 770 км" },
+      { name: "Лукойл - М-7 Волга 1029км", lat: 55.780441, lng: 52.190594, address: "1029 км" },
+      { name: "Лукойл - Нижнекамский р-н", lat: 55.520894, lng: 51.832738, address: "с. Шингальчи" },
+      { name: "Лукойл - Верхнеуслонский р-н", lat: 55.660868, lng: 48.857071, address: "72 км Р241" },
+      { name: "Лукойл - М-7 Волга 1030км", lat: 55.779371, lng: 52.199920, address: "1030 км" },
+      { name: "Лукойл - Десятидворка", lat: 55.751613, lng: 48.803581, address: "772 км" },
+      { name: "Лукойл - Бавлы", lat: 54.395026, lng: 53.245751, address: "ул. Сайдашева, 27" },
+      { name: "Лукойл - Тюлячинский р-н", lat: 55.693166, lng: 50.287099, address: "897 км" },
+      { name: "Лукойл - Набережные Челны", lat: 55.677179, lng: 52.443307, address: "Мензелинский тракт, 77" },
+      { name: "Лукойл - Кзыл-Яр", lat: 54.476333, lng: 53.403890, address: "1280 км М-5" },
+      { name: "Лукойл - Высокогорский р-н", lat: 55.903852, lng: 49.189127, address: "812 км М-7" },
+      { name: "Лукойл - Казань окружная", lat: 55.909252, lng: 49.053572, address: "802 км" },
+      { name: "Лукойл - Набережные Челны Металлургическая", lat: 55.674113, lng: 52.461770, address: "ул. Металлургическая, 25" },
+      { name: "Лукойл - Казань Мавлютова", lat: 55.744426, lng: 49.190221, address: "ул. Мавлютова, 50а" },
+      { name: "Лукойл - Алан-Полян", lat: 55.686192, lng: 50.527193, address: "914 км" },
+      { name: "Лукойл - Биектау", lat: 55.868218, lng: 49.300217, address: "Промзона Биектау" },
+      { name: "Лукойл - Казань Мамадышский", lat: 55.806533, lng: 49.343825, address: "Мамадышский тракт, 167" },
+      { name: "Лукойл - Удмуртия Новый", lat: 56.803101, lng: 54.017439, address: "п. Новый" },
+      { name: "Лукойл - Чувашия Карачуры", lat: 56.076727, lng: 47.181382, address: "647 км М7" },
+      { name: "Лукойл - Чувашия Чиршкасы", lat: 56.007546, lng: 47.319902, address: "660 км" },
+      { name: "Лукойл - Ростов Каменский", lat: 48.356221, lng: 40.334984, address: "924 км М-4" },
+      { name: "Лукойл - Миллерово", lat: 48.959020, lng: 40.451046, address: "854 км М-4" },
+      { name: "Лукойл - Аксайский р-н", lat: 47.133732, lng: 39.875543, address: "1074 км М-4" },
+      { name: "Лукойл - Батайск", lat: 47.065569, lng: 39.746443, address: "1088 км М-4" },
+      { name: "Лукойл - Мясниковский р-н", lat: 47.284121, lng: 39.425401, address: "20 км+680м" },
+      { name: "Лукойл - Таганрог", lat: 47.237413, lng: 38.894384, address: "ул. Строительная, 8" },
+      { name: "Лукойл - Рязань Срезнево", lat: 54.779082, lng: 39.366213, address: "160 км М-5" },
+      { name: "Лукойл - Рязань Окружная", lat: 54.591533, lng: 39.694141, address: "Окружная дорога, 5" },
+      { name: "Лукойл - Самарская обл. 906км", lat: 53.218390, lng: 48.758073, address: "906 км М-5" },
+      { name: "Лукойл - Тольятти", lat: 53.491266, lng: 49.522228, address: "ул. Куйбышева, 5" },
+      { name: "Лукойл - Преображенка", lat: 53.081567, lng: 50.123580, address: "ул. Ленинская, 74А" },
+      { name: "Лукойл - Самара Уральская", lat: 53.134602, lng: 50.112081, address: "ул. Уральская, 4" },
+      { name: "Лукойл - Самарская обл. 1023км", lat: 53.455738, lng: 50.224779, address: "1023 км" },
+      { name: "Лукойл - Саратов Клещёвка", lat: 51.736045, lng: 46.035912, address: "283 км" },
+      { name: "Лукойл - Саратов Московское", lat: 51.614526, lng: 45.883949, address: "Московское ш., 133Ю" },
+      { name: "Лукойл - Саратов Колотов Буерак", lat: 51.384356, lng: 45.710549, address: "а/д Саратов-Волгоград" },
+      { name: "Лукойл - Карпинск", lat: 59.772134, lng: 60.059914, address: "г. Карпинск" },
+      { name: "Лукойл - Нижнесергинский р-н", lat: 56.791869, lng: 58.608600, address: "132 км Пермь-Екатеринбург" },
+      { name: "Лукойл - Верхняя Пышма", lat: 56.944183, lng: 60.608465, address: "ул. Петрова, 67" },
+      { name: "Лукойл - Екатеринбург-Тюмень", lat: 56.756192, lng: 62.198050, address: "105 км" },
+      { name: "Лукойл - Бакряж", lat: 56.857763, lng: 57.705130, address: "169 км" },
+      { name: "Лукойл - Смоленск", lat: 54.850110, lng: 31.842330, address: "397 км М-1" },
+      { name: "Лукойл - Невинномысск", lat: 44.640483, lng: 41.959567, address: "ул. Краснопартизанская, 3" },
+      { name: "Лукойл - Минераловодский р-н", lat: 44.270442, lng: 43.009612, address: "338 км Р-217" },
+      { name: "Лукойл - Ставрополь Кломийцева", lat: 45.099967, lng: 41.949450, address: "ул. Кломийцева, 27" },
+      { name: "Лукойл - Пятигорск", lat: 44.052017, lng: 42.997317, address: "ул. Ермолова, 46" },
+      { name: "Лукойл - Буденновск", lat: 44.802967, lng: 44.148917, address: "пр-т Космонавтов, 34" },
+      { name: "Лукойл - Тамбов Новая Ляда", lat: 52.710550, lng: 41.699790, address: "16км+850м" },
+      { name: "Лукойл - Тамбов 446км", lat: 52.735160, lng: 41.274120, address: "446 км М-6" },
+      { name: "Лукойл - Тверь Старое Мелково", lat: 56.646841, lng: 36.451151, address: "126 км М-10" },
+      { name: "Лукойл - Тверь Андрейково", lat: 56.785098, lng: 35.929328, address: "д. Андрейково" },
+      { name: "Лукойл - Зубцов", lat: 56.177603, lng: 34.563223, address: "208км+900м" },
+      { name: "Лукойл - Эммаусс", lat: 56.781610, lng: 36.105140, address: "152км+400м" },
+      { name: "Лукойл - Бологовский р-н", lat: 57.783379, lng: 33.906070, address: "343км+270м" },
+      { name: "Лукойл - Тула Заокский", lat: 54.763289, lng: 37.486421, address: "115 км М-2" },
+      { name: "Лукойл - Ефремов", lat: 53.014960, lng: 38.214270, address: "329 км" },
+      { name: "Лукойл - Дедилево", lat: 54.000121, lng: 38.013658, address: "213 км" },
+      { name: "Лукойл - Тюменская обл.", lat: 58.159590, lng: 68.372222, address: "237 км" },
+      { name: "Лукойл - Тюмень 317км", lat: 57.111688, lng: 65.401444, address: "317 км" },
+      { name: "Лукойл - Воткинск", lat: 57.028800, lng: 53.955467, address: "ул. Гагарина, 129" },
+      { name: "Лукойл - ХМАО Когалым", lat: 62.272419, lng: 74.484422, address: "пр-т Нефтяников, 1" },
+      { name: "Лукойл - Сургут-Ноябрьск", lat: 62.527113, lng: 73.908163, address: "45 км" },
+      { name: "Лукойл - Когалым Повховское", lat: 62.274054, lng: 74.547343, address: "ул. Повховское ш., 4" },
+      { name: "Лукойл - Покачи", lat: 61.719172, lng: 75.369953, address: "ул. Аганская, 11" },
+      { name: "Лукойл - Сургут Иванова", lat: 61.265239, lng: 73.436256, address: "ул. Генерала Иванова, 17" },
+      { name: "Лукойл - Югорск", lat: 61.327701, lng: 63.355563, address: "ул. Няганьская, 3" },
+      { name: "Лукойл - Урай", lat: 60.142407, lng: 64.740107, address: "проезд 1-й подъезд 28" },
+      { name: "Лукойл - Ханты-Мансийск", lat: 61.045840, lng: 69.315540, address: "Тобольский тракт, 19" },
+      { name: "Лукойл - Лангепас", lat: 61.264117, lng: 75.198667, address: "97 км" },
+      { name: "Лукойл - Челябинск Механическая", lat: 55.192411, lng: 61.435954, address: "ул. Механическая, 67а" },
+      { name: "Лукойл - Пласт", lat: 54.362276, lng: 60.789338, address: "Магнитогорский тракт, 2" },
+      { name: "Лукойл - Троицк", lat: 54.090888, lng: 61.489462, address: "Челябинский тракт" },
+      { name: "Лукойл - Южноуральск", lat: 54.455254, lng: 61.279472, address: "ул. Победы, 4В" },
+      { name: "Лукойл - Златоуст", lat: 55.111020, lng: 59.326848, address: "1717 км М-5" },
+      { name: "Лукойл - Челябинск Победы", lat: 55.188229, lng: 61.303666, address: "пр-т Победы, 378г" },
+      { name: "Лукойл - Челябинск Свердловский", lat: 55.232295, lng: 61.370445, address: "Свердловский тракт" },
+      { name: "Лукойл - Ноябрьск", lat: 63.198579, lng: 74.612714, address: "265 км Сургут-Салехард" },
+      { name: "Лукойл - Ярославль", lat: 57.568296, lng: 39.833061, address: "Московский пр., 114" },
+      { name: "Лукойл - Деболовское", lat: 57.104665, lng: 39.316061, address: "193 км М-8" }
+    ];
+
+    let currentLat = null, currentLng = null, currentStations = [];
+    let map = null, userMarker = null, stationsMarkers = [];
+
+    function getDistance(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat/2) * Math.sin(dLat/2) + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon/2) * Math.sin(dLon/2);
+      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+      return R * c;
+    }
+
+    function openNavigator(lat, lng, name, type) {
+      if (type === 'yandex') {
+        window.open(`https://yandex.ru/navi/?mode=poi&poi-lat=${lat}&poi-lon=${lng}`, '_blank');
+      } else {
+        window.open(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`, '_blank');
+      }
+    }
+
+    function showMapWithStations(lat, lng, stations) {
+      if (!map) {
+        map = L.map('map').setView([lat, lng], 10);
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+          attribution: '&copy; OSM'
+        }).addTo(map);
+      } else {
+        map.setView([lat, lng], 10);
+        stationsMarkers.forEach(m => map.removeLayer(m));
+        if(userMarker) map.removeLayer(userMarker);
+      }
+
+      userMarker = L.marker([lat, lng], {
+        icon: L.divIcon({ html: '📍', iconSize: [32, 32] })
+      }).addTo(map).bindPopup('<b>🚗 Вы здесь</b>').openPopup();
+
+      stationsMarkers = [];
+      stations.forEach(azs => {
+        const popupContent = `<b>${azs.name}</b><br>📏 ${azs.distance.toFixed(1)} км<br><div style="margin-top:8px;"><button onclick="openNavigator(${azs.lat},${azs.lng},'${azs.name.replace(/'/g, "\\'")}','yandex')" style="background:#ff5500;padding:8px 12px;border:none;border-radius:20px;color:white;">🧭 Яндекс</button> <button onclick="openNavigator(${azs.lat},${azs.lng},'${azs.name.replace(/'/g, "\\'")}','google')" style="background:#0f9d58;padding:8px 12px;border:none;border-radius:20px;color:white;">🗺️ Google</button></div>`;
+        const marker = L.marker([azs.lat, azs.lng]).addTo(map).bindPopup(popupContent);
+        stationsMarkers.push(marker);
+      });
+
+      if (stations.length) {
+        const bounds = [[lat, lng]];
+        stations.forEach(s => bounds.push([s.lat, s.lng]));
+        map.fitBounds(bounds, { padding: [50, 50] });
+      }
+    }
+
+    function renderStationsList(stations) {
+      const listDiv = document.getElementById('stationsList');
+      if (!stations.length) {
+        listDiv.innerHTML = '<div class="error">❌ Нет данных</div>';
+        return;
+      }
+      listDiv.innerHTML = stations.map(azs => `
+        <div class="station">
+          <div style="flex:1">
+            <div class="station-name">${azs.name}</div>
+            <div class="station-dist">📏 ${azs.distance.toFixed(1)} км от вас</div>
+            <div class="station-dist" style="font-size:10px;color:#888;">${azs.address || ''}</div>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button style="background:#ff5500;padding:8px 12px;border:none;border-radius:20px;color:white;font-size:11px;" onclick="openNavigator(${azs.lat},${azs.lng},'${azs.name.replace(/'/g, "\\'")}','yandex')">Яндекс</button>
+            <button style="background:#0f9d58;padding:8px 12px;border:none;border-radius:20px;color:white;font-size:11px;" onclick="openNavigator(${azs.lat},${azs.lng},'${azs.name.replace(/'/g, "\\'")}','google')">Google</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    document.getElementById('showMapBtn').onclick = () => {
+      document.getElementById('mapView').classList.remove('hidden');
+      document.getElementById('listView').classList.add('hidden');
+      document.getElementById('showMapBtn').classList.add('active');
+      document.getElementById('showListBtn').classList.remove('active');
+      if (map && currentLat) setTimeout(() => map.invalidateSize(), 100);
+    };
+    document.getElementById('showListBtn').onclick = () => {
+      document.getElementById('mapView').classList.add('hidden');
+      document.getElementById('listView').classList.remove('hidden');
+      document.getElementById('showMapBtn').classList.remove('active');
+      document.getElementById('showListBtn').classList.add('active');
+    };
+
+    document.getElementById('findBtn').onclick = () => {
+      const statusDiv = document.getElementById('statusMsg');
+      if (!navigator.geolocation) {
+        statusDiv.innerHTML = '❌ Ваш браузер не поддерживает геолокацию';
+        return;
+      }
+      statusDiv.innerHTML = '🔄 Определяем местоположение...';
+      statusDiv.className = 'loading';
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          currentLat = position.coords.latitude;
+          currentLng = position.coords.longitude;
+          const withDist = AZS_LIST.map(azs => ({ ...azs, distance: getDistance(currentLat, currentLng, azs.lat, azs.lng) }));
+          withDist.sort((a,b) => a.distance - b.distance);
+          currentStations = withDist.slice(0, 15);
+          statusDiv.innerHTML = `✅ Найдено ${currentStations.length} АЗС. Ближайшая: ${currentStations[0].name} (${currentStations[0].distance.toFixed(1)} км)`;
+          statusDiv.className = 'success';
+          showMapWithStations(currentLat, currentLng, currentStations);
+          renderStationsList(currentStations);
+          setTimeout(() => {
+            if(confirm(`🚗 Построить маршрут до ближайшей АЗС?\n\n${currentStations[0].name}\n${currentStations[0].distance.toFixed(1)} км`))
+              openNavigator(currentStations[0].lat, currentStations[0].lng, currentStations[0].name, 'yandex');
+          }, 300);
+        },
+        (error) => {
+          let msg = error.code === 1 ? '❌ Разрешите доступ к геолокации в настройках браузера' : '❌ Ошибка определения местоположения';
+          statusDiv.innerHTML = msg;
+          statusDiv.className = 'error';
+          alert(msg);
+        },
+        { enableHighAccuracy: true, timeout: 15000 }
+      );
+    };
+
+    window.openNavigator = openNavigator;
+    console.log('✅ Загружено АЗС:', AZS_LIST.length);
+  </script>
+</body>
+</html>
